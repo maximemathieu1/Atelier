@@ -792,13 +792,19 @@ async function syncPepTaskAndHistorique(btRow: any, datePep: string, km: number 
     if (histInsertErr) throw histInsertErr;
   }
 
-  try {
-    await supabase.rpc("sync_entretien_due_tasks", {
-      p_unite_id: btRow.unite_id,
-      p_bt_id: btRow.id,
-    });
-  } catch {
-    // non bloquant
+  // Cette RPC accepte uniquement p_unite_id.
+  // La synchronisation reste non bloquante pour l'archivage PEP.
+  if (btRow.unite_id) {
+    try {
+      const { error: syncError } = await supabase.rpc("sync_entretien_due_tasks", {
+        p_unite_id: btRow.unite_id,
+      });
+      if (syncError) {
+        console.warn("Synchronisation des entretiens PEP :", syncError.message);
+      }
+    } catch (syncError) {
+      console.warn("Synchronisation des entretiens PEP :", syncError);
+    }
   }
 }
 
