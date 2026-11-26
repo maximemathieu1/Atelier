@@ -1380,11 +1380,13 @@ export default function BonTravailPage() {
       if (docErr) throw docErr;
 
       // 4. Recalculer les entretiens à venir
-      if (isPep) {
-        await supabase.rpc("sync_entretien_due_tasks", {
+      if (isPep && bt.unite_id) {
+        const { error: syncError } = await supabase.rpc("sync_entretien_due_tasks", {
           p_unite_id: bt.unite_id,
-          p_bt_id: bt.id,
         });
+        if (syncError) {
+          console.warn("Synchronisation des entretiens BT :", syncError.message);
+        }
       }
 
       await loadDocuments(bt.id);
