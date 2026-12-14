@@ -32,11 +32,33 @@ function money(v: number) {
   }).format(v || 0);
 }
 
+const ATELIER_TIME_ZONE = "America/Toronto";
+
+function monthStartUtc(year: number, month: number) {
+  const target = Date.UTC(year, month - 1, 1);
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: ATELIER_TIME_ZONE,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  });
+  let instant = target;
+  for (let i = 0; i < 3; i++) {
+    const parts = formatter.formatToParts(new Date(instant));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const local = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+    const delta = target - local;
+    if (delta === 0) break;
+    instant += delta;
+  }
+  return new Date(instant).toISOString();
+}
+
 function fmtDate(v: string | null) {
   if (!v) return "—";
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("fr-CA");
+  return d.toLocaleDateString("fr-CA", { timeZone: ATELIER_TIME_ZONE });
 }
 
 function toRate(v: number | string | null | undefined, fallback: number) {
@@ -89,8 +111,8 @@ function hideIframeSidebar(iframe: HTMLIFrameElement | null) {
 export default function RapportFacturationAtelier() {
   const now = new Date();
 
-  const [mois, setMois] = useState(now.getMonth() + 1);
-  const [annee, setAnnee] = useState(now.getFullYear());
+  const [mois, setMois] = useState(Number(new Intl.DateTimeFormat("en-CA", { timeZone: ATELIER_TIME_ZONE, month: "numeric" }).format(now)));
+  const [annee, setAnnee] = useState(Number(new Intl.DateTimeFormat("en-CA", { timeZone: ATELIER_TIME_ZONE, year: "numeric" }).format(now)));
   const [compagnieFilter, setCompagnieFilter] = useState("toutes");
 
   const [tpsRate, setTpsRate] = useState(0.05);
@@ -122,8 +144,8 @@ export default function RapportFacturationAtelier() {
         setTvqRate(toRate(p.tvq_rate, 0.09975));
       }
 
-      const start = `${annee}-${String(mois).padStart(2, "0")}-01T04:00:00.000Z`;
-      const end = new Date(Date.UTC(annee, mois, 1, 4, 0, 0, 0)).toISOString();
+      const start = monthStartUtc(annee, mois);
+      const end = monthStartUtc(annee, mois + 1);
 
       const { data: btData, error: btError } = await supabase
         .from("bons_travail")
