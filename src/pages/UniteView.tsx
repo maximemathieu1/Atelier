@@ -367,7 +367,6 @@ export default function UniteView({
           "motorisation_id",
           "batterie_kwh",
           "batterie_soh_pct",
-          "recharge_max_kw",
           "freins_id",
           "type_freins_id",
           "suspension_id",

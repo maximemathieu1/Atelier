@@ -4,12 +4,20 @@ import { supabase } from "../lib/supabaseClient";
 const fields = [
   { key: "batterie_kwh", title: "Capacité (kWh)", ref: "capacity" },
   { key: "batterie_soh_pct", title: "Santé (SOH en %)", ref: "soh" },
-  { key: "recharge_max_kw", title: "Recharge max. (kW)", ref: "max" },
 ] as const;
 
 type Key = typeof fields[number]["key"];
 export type Battery = Record<Key, number | null>;
 export type Draft = Partial<Record<Key, string>>;
+type Technical = {
+  unit: string; capacity: number | null; planSoh: number | null;
+  actual: number | null; measuredAt: string | null;
+  assigned: boolean; power: number | null; checkedAt: string | null;
+};
+const localDate = (iso: string) => new Date(iso).toLocaleDateString("fr-CA",
+  { day: "numeric", month: "short", timeZone: "America/Toronto" });
+const numberText = (n: number | null | undefined) => n == null ? "" : String(n).replace(".", ",");
+
 type Summary = {
   unit: string; site: string | null; port: string | null; circuit: string | null;
   capacity: number | null; soh: number | null; max: number | null;
@@ -88,6 +96,7 @@ type Props = {
 
 export default function BatterieRecharge({ unit, savedNumber, draft, change, editable }: Props) {
   const [info, setInfo] = useState<Summary | null>(null);
+  const [technical, setTechnical] = useState<Technical | null>(null);
   const [serial, setSerial] = useState("");
   const [note, setNote] = useState("Lecture de la planification…");
   const id = unit.id;
@@ -101,7 +110,11 @@ export default function BatterieRecharge({ unit, savedNumber, draft, change, edi
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const { data, error } = await supabase.rpc("atelier_recharge_unite", { p_id: id });
+        const [tech, { data, error }] = await Promise.all([
+          supabase.rpc("atelier_batterie", { p_id: id }),
+          supabase.rpc("atelier_recharge_unite", { p_id: id }),
+        ]);
+        if (active) setTechnical(!tech.error && tech.data?.unit === savedNumber.trim() ? tech.data : null);
         if (!active) return;
         if (error || !data || data.duplicate || data.unit !== savedNumber.trim()) {
           setInfo(null);
@@ -123,7 +136,7 @@ export default function BatterieRecharge({ unit, savedNumber, draft, change, edi
           setSerial(duplicate ? value + " · ID " + port : value);
         }
       } catch {
-        if (active) { setInfo(null); setNote("Planification indisponible."); }
+        if (active) { setTechnical(null); setInfo(null); setNote("Planification indisponible."); }
       } finally { pending = false; }
     }
     void read();
@@ -137,22 +150,38 @@ export default function BatterieRecharge({ unit, savedNumber, draft, change, edi
   }, [id, savedNumber]);
 
   const plan = renamed ? null : info;
+  const live = renamed ? null : technical;
+  const measured = live?.actual != null;
+  const power = !live ? "—" : !live.assigned ? "Sans borne" : live.power == null ? "Non fournie" : numberText(live.power);
   return (
     <section aria-label="Batterie et recharge" style={{ display: "grid", gap: 12, border: "1px solid var(--border)", borderRadius: 12, padding: 12, marginBlock: 6 }}>
       <div style={{ fontWeight: 900, fontSize: 16 }}>Batterie et recharge</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: 10 }}>
-        {fields.map(({ key, title, ref }) => {
-          const fallback = plan?.[ref];
-          const value = draft[key] ?? (unit[key] == null ? "" : String(unit[key]).replace(".", ","));
+        {fields.map(({ key, title }) => {
+          const health = key === "batterie_soh_pct";
+          const fallback = health ? live?.planSoh ?? plan?.soh : live?.capacity ?? plan?.capacity;
+          const locked = health && measured;
+          const value = locked ? numberText(live?.actual) :
+            draft[key] ?? numberText(unit[key] ?? fallback);
+          const origin = locked && live?.measuredAt ? "Samsara · " + localDate(live.measuredAt)
+            : draft[key] != null || unit[key] != null ? "Atelier"
+            : fallback != null ? (health ? "Plan · non mesuré" : "Planification") : "";
           return (
-            <label key={key} style={{ display:"grid", gap: 6, fontWeight: 800, fontSize: 14 }}>
+            <label key={key} style={{ display:"grid", gap: 5, fontWeight: 800, fontSize: 14, alignContent:"start" }}>
               {title}
-              <input className="input" inputMode="decimal" disabled={!editable} value={value}
-                placeholder={fallback == null ? "—" : "Plan · " + String(fallback).replace(".", ",")}
-                onChange={e => change({ [key]: e.target.value })}/>
+              <input className="input" inputMode="decimal" disabled={!editable || locked} value={value}
+                placeholder="—" onChange={e => change({ [key]: e.target.value })}/>
+              {origin && <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>{origin}</span>}
             </label>
           );
         })}
+        <label style={{ display:"grid", gap: 5, fontWeight: 800, fontSize: 14, alignContent:"start" }}>
+          Puissance max. borne (kW)
+          <input className="input" readOnly disabled value={power}/>
+          {live?.assigned && <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
+            Flipturn{live.checkedAt ? " · " + localDate(live.checkedAt) : ""}
+          </span>}
+        </label>
       </div>
       {plan ? <ChargeSummary info={plan} serial={serial}/> :
         <div className="muted">{renamed ? "Enregistrez le numéro pour voir la planification." : note}</div>}
