@@ -3,7 +3,9 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import UniteEntretienPage from "./UniteEntretienPage";
 
-type Unite = {
+import BatterieRecharge, { batteryPatch, type Battery, type Draft } from "./BatterieRecharge";
+
+type Unite = Battery & {
   id: string;
   no_unite: string;
   actif: boolean;
@@ -234,6 +236,8 @@ export default function UniteView({
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [kmLogs, setKmLogs] = useState<KmLog[]>([]);
 
+  const [battery, setBattery] = useState<Draft>({});
+  const [savedNumber, setSavedNumber] = useState("");
   const [opts, setOpts] = useState<Option[]>([]);
   const typeOpts = useMemo(
     () => opts.filter((o) => o.categorie === "type_unite" && o.actif),
@@ -297,6 +301,9 @@ export default function UniteView({
 
   const isEditMode = modalMode ? modalEditMode : searchParams.get("edit") === "1";
 
+  const electric = motOpts.some(o => o.id === u?.motorisation_id &&
+    o.libelle.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "electrique");
+
   const title = useMemo(() => {
     if (!u) return "Unité";
     return `Unité ${u.no_unite || ""}`.trim();
@@ -358,6 +365,9 @@ export default function UniteView({
           "client_id",
           "type_unite_id",
           "motorisation_id",
+          "batterie_kwh",
+          "batterie_soh_pct",
+          "recharge_max_kw",
           "freins_id",
           "type_freins_id",
           "suspension_id",
@@ -379,7 +389,10 @@ export default function UniteView({
       return;
     }
 
-    setU(data as unknown as Unite);
+    const loaded = data as unknown as Unite;
+    setBattery({});
+    setSavedNumber(loaded.no_unite);
+    setU(loaded);
   }
 
   async function loadNotes() {
@@ -623,6 +636,7 @@ export default function UniteView({
         client_id: u.client_id ?? null,
         type_unite_id: u.type_unite_id ?? null,
         motorisation_id: u.motorisation_id ?? null,
+        ...(electric ? batteryPatch(battery) : {}),
         freins_id: u.freins_id ?? null,
         type_freins_id: u.type_freins_id ?? null,
         suspension_id: u.suspension_id ?? null,
@@ -635,7 +649,7 @@ export default function UniteView({
         groupe_accessoire: u.groupe_accessoire?.trim() || null,
       };
 
-      const { error } = await supabase.from("unites").update(payload).eq("id", u.id);
+      const { error } = await supabase.from("unites").update(payload).eq("id", u.id).select("id").single();
       if (error) throw error;
 
       await saveDynamicPepAttributes(u.id);
@@ -838,7 +852,12 @@ export default function UniteView({
   }, [id]);
 
   if (!id) return <div className="page">ID unité manquant.</div>;
-  if (!u) return <div className="page">Chargement…</div>;
+  if (!u || u.id !== id) return <div className="page">Chargement…</div>;
+
+  const recharge = electric && (
+    <BatterieRecharge key={u.id} unit={u} savedNumber={savedNumber} draft={battery}
+      change={patch => setBattery(prev => ({ ...prev, ...patch }))} editable={isEditMode && !busy} />
+  );
 
   return (
     <div className="page atelier-responsive am-unit-detail">
@@ -1074,6 +1093,8 @@ export default function UniteView({
                   </select>
                 </Row>
 
+                {recharge}
+
                 <Row label="Freins">
                   <select
                     className="input"
@@ -1305,6 +1326,8 @@ export default function UniteView({
                   ))}
                 </select>
               </Row>
+
+              {recharge}
 
               <Row label="Freins">
                 <select
