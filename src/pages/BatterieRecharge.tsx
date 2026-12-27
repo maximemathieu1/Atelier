@@ -12,7 +12,7 @@ export type Draft = Partial<Record<Key, string>>;
 type Technical = {
   unit: string; capacity: number | null; planSoh: number | null;
   actual: number | null; measuredAt: string | null;
-  assigned: boolean; power: number | null; checkedAt: string | null;
+  assigned: boolean; powerSource?: 'manuel' | 'flipturn' | 'absent'; power: number | null; checkedAt: string | null;
 };
 const localDate = (iso: string) => new Date(iso).toLocaleDateString("fr-CA",
   { day: "numeric", month: "short", timeZone: "America/Toronto" });
@@ -179,7 +179,7 @@ export default function BatterieRecharge({ unit, savedNumber, draft, change, edi
           Puissance max. borne (kW)
           <input className="input" readOnly disabled value={power}/>
           {live?.assigned && <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
-            Flipturn{live.checkedAt ? " · " + localDate(live.checkedAt) : ""}
+            {live.powerSource === "manuel" ? "Secours manuel" : "Flipturn"}{live.checkedAt ? " · " + localDate(live.checkedAt) : ""}
           </span>}
         </label>
       </div>
